@@ -21,7 +21,7 @@ jobs:
 
       - name: Create project
         run: |
-          mkdir -p src/main/java/com/air/control src/main/res/xml src/main/assets
+          mkdir -p src/main/java/com/air/control src/main/assets
 
           curl -fL -o src/main/assets/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
 
@@ -37,7 +37,7 @@ jobs:
           dependencyResolutionManagement {
               repositories { google(); mavenCentral() }
           }
-          rootProject.name = "AirCursor"
+          rootProject.name = "AirPaper"
           EOF
 
           cat > build.gradle.kts <<'EOF'
@@ -49,7 +49,7 @@ jobs:
               namespace = "com.air.control"
               compileSdk = 35
               defaultConfig {
-                  applicationId = "com.air.cursor"
+                  applicationId = "com.air.paper"
                   minSdk = 26
                   targetSdk = 35
                   versionCode = 5
@@ -74,386 +74,17 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
               xmlns:tools="http://schemas.android.com/tools">
               <uses-permission android:name="android.permission.CAMERA" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
               <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
-              <application android:label="Air Cursor">
-                  <activity android:name=".MainActivity" android:exported="true">
+              <application android:label="Air Paper">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:screenOrientation="portrait">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-                  <service
-                      android:name=".NeonKeyboard"
-                      android:label="Neon Air Keyboard"
-                      android:exported="true"
-                      android:permission="android.permission.BIND_INPUT_METHOD">
-                      <intent-filter>
-                          <action android:name="android.view.InputMethod" />
-                      </intent-filter>
-                      <meta-data android:name="android.view.im" android:resource="@xml/method" />
-                  </service>
-                  <service
-                      android:name=".CameraService"
-                      android:exported="false"
-                      android:foregroundServiceType="camera" />
-                  <service
-                      android:name=".AirService"
-                      android:exported="true"
-                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-                      <intent-filter>
-                          <action android:name="android.accessibilityservice.AccessibilityService" />
-                      </intent-filter>
-                      <meta-data
-                          android:name="android.accessibilityservice"
-                          android:resource="@xml/service" />
-                  </service>
               </application>
           </manifest>
-          EOF
-
-          cat > src/main/res/xml/service.xml <<'EOF'
-          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-              android:accessibilityEventTypes="typeWindowStateChanged"
-              android:accessibilityFeedbackType="feedbackGeneric"
-              android:canPerformGestures="true" />
-          EOF
-
-          cat > src/main/java/com/air/control/AirService.kt <<'EOF'
-          package com.air.control
-
-          import android.accessibilityservice.AccessibilityService
-          import android.accessibilityservice.GestureDescription
-          import android.content.Context
-          import android.content.Intent
-          import android.graphics.Canvas
-          import android.graphics.Color
-          import android.graphics.Paint
-          import android.graphics.Path
-          import android.graphics.PixelFormat
-          import android.os.Build
-          import android.util.DisplayMetrics
-          import android.view.Gravity
-          import android.view.View
-          import android.view.WindowManager
-          import android.view.accessibility.AccessibilityEvent
-
-          class NeonArrow(context: Context) : View(context) {
-              var pressed0 = false
-              private val d = resources.displayMetrics.density * 0.6f
-              private val path = Path().apply {
-                  moveTo(12 * d, 12 * d); lineTo(12 * d, 46 * d); lineTo(21 * d, 37 * d)
-                  lineTo(28 * d, 52 * d); lineTo(35 * d, 49 * d); lineTo(28 * d, 34 * d)
-                  lineTo(41 * d, 34 * d); close()
-              }
-              private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-              init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
-
-              override fun onDraw(canvas: Canvas) {
-                  val neon = if (pressed0) Color.MAGENTA else Color.CYAN
-                  paint.style = Paint.Style.FILL
-                  paint.color = Color.argb(200, 10, 10, 30)
-                  paint.clearShadowLayer()
-                  canvas.drawPath(path, paint)
-                  paint.style = Paint.Style.STROKE
-                  paint.strokeWidth = 3 * d
-                  paint.color = neon
-                  paint.setShadowLayer(9 * d, 0f, 0f, neon)
-                  canvas.drawPath(path, paint)
-              }
-          }
-
-          class AirService : AccessibilityService() {
-              companion object { var instance: AirService? = null }
-
-              private var arrow: NeonArrow? = null
-              private var params: WindowManager.LayoutParams? = null
-              private val wm get() = getSystemService(WindowManager::class.java)
-
-              override fun onServiceConnected() { instance = this }
-              override fun onUnbind(intent: Intent?): Boolean {
-                  hide()
-                  instance = null
-                  return super.onUnbind(intent)
-              }
-              override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-              override fun onInterrupt() {}
-
-              private fun screen(): Pair<Int, Int> {
-                  if (Build.VERSION.SDK_INT >= 30) {
-                      val b = wm.maximumWindowMetrics.bounds
-                      return b.width() to b.height()
-                  }
-                  val m = DisplayMetrics()
-                  @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
-                  return m.widthPixels to m.heightPixels
-              }
-
-              // fx, fy: 0 se 1
-              fun move(fx: Float, fy: Float, pinched: Boolean) {
-                  val (w, h) = screen()
-                  val tip = (7.2f * resources.displayMetrics.density).toInt()
-                  val size = (36 * resources.displayMetrics.density).toInt()
-                  val view = arrow ?: NeonArrow(this).also { v ->
-                      val p = WindowManager.LayoutParams(
-                          size, size,
-                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                              WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                              WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                              WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                          PixelFormat.TRANSLUCENT)
-                      p.gravity = Gravity.TOP or Gravity.LEFT
-                      if (Build.VERSION.SDK_INT >= 30) {
-                          p.layoutInDisplayCutoutMode =
-                              WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                      }
-                      wm.addView(v, p)
-                      arrow = v
-                      params = p
-                  }
-                  val p = params ?: return
-                  p.x = (fx * (w - 1)).toInt() - tip
-                  p.y = (fy * (h - 1)).toInt() - tip
-                  wm.updateViewLayout(view, p)
-                  view.pressed0 = pinched
-                  view.invalidate()
-              }
-
-              fun click(fx: Float, fy: Float) {
-                  val (w, h) = screen()
-                  val path = Path().apply { moveTo(fx * (w - 1), fy * (h - 1)) }
-                  val stroke = GestureDescription.StrokeDescription(path, 0, 60)
-                  dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
-              }
-
-              fun hide() {
-                  arrow?.let { wm.removeView(it) }
-                  arrow = null
-              }
-          }
-          EOF
-
-          cat > src/main/java/com/air/control/CameraService.kt <<'EOF'
-          package com.air.control
-
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.content.Intent
-          import android.content.pm.ServiceInfo
-          import android.graphics.Bitmap
-          import android.graphics.Matrix
-          import android.os.Build
-          import android.os.Handler
-          import android.os.Looper
-          import android.os.SystemClock
-          import android.widget.Toast
-          import androidx.camera.core.CameraSelector
-          import androidx.camera.core.ImageAnalysis
-          import androidx.camera.core.ImageProxy
-          import androidx.camera.lifecycle.ProcessCameraProvider
-          import androidx.core.content.ContextCompat
-          import androidx.lifecycle.LifecycleService
-          import com.google.mediapipe.framework.image.BitmapImageBuilder
-          import com.google.mediapipe.tasks.core.BaseOptions
-          import com.google.mediapipe.tasks.vision.core.RunningMode
-          import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
-          import java.util.concurrent.Executors
-          import kotlin.math.hypot
-
-          class CameraService : LifecycleService() {
-              private val worker = Executors.newSingleThreadExecutor()
-              private val main = Handler(Looper.getMainLooper())
-              private var detector: HandLandmarker? = null
-              private var provider: ProcessCameraProvider? = null
-              private var started = false
-
-              private var cx = 0.5f
-              private var cy = 0.5f
-              private var pinched = false
-              private var lastSeen = 0L
-              private val trail = ArrayDeque<Triple<Long, Float, Float>>()
-
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  super.onStartCommand(intent, flags, startId)
-                  if (started) return START_NOT_STICKY
-                  started = true
-
-                  getSystemService(NotificationManager::class.java).createNotificationChannel(
-                      NotificationChannel("air", "Air Cursor", NotificationManager.IMPORTANCE_LOW))
-                  val note = Notification.Builder(this, "air")
-                      .setContentTitle("Air Cursor chalu hai")
-                      .setSmallIcon(android.R.drawable.ic_menu_camera)
-                      .build()
-                  if (Build.VERSION.SDK_INT >= 30) {
-                      startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
-                  } else {
-                      startForeground(1, note)
-                  }
-
-                  val options = HandLandmarker.HandLandmarkerOptions.builder()
-                      .setBaseOptions(BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build())
-                      .setRunningMode(RunningMode.VIDEO)
-                      .setNumHands(1)
-                      .build()
-                  detector = HandLandmarker.createFromOptions(this, options)
-
-                  val future = ProcessCameraProvider.getInstance(this)
-                  future.addListener({
-                      val analysis = ImageAnalysis.Builder()
-                          .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                          .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                          .build()
-                      analysis.setAnalyzer(worker) { analyze(it) }
-                      provider = future.get()
-                      provider?.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
-                  }, ContextCompat.getMainExecutor(this))
-                  return START_NOT_STICKY
-              }
-
-              private fun analyze(image: ImageProxy) {
-                  val raw = image.toBitmap()
-                  val matrix = Matrix().apply {
-                      postRotate(image.imageInfo.rotationDegrees.toFloat())
-                      postScale(-1f, 1f)
-                  }
-                  image.close()
-                  val frame = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
-                  val now = SystemClock.elapsedRealtime()
-                  val result = detector?.detectForVideo(BitmapImageBuilder(frame).build(), now) ?: return
-                  val hand = result.landmarks().firstOrNull()
-                  if (hand == null) {
-                      if (now - lastSeen > 400) {
-                          pinched = false
-                          main.post { AirService.instance?.hide() }
-                      }
-                      return
-                  }
-                  lastSeen = now
-
-                  fun distance(a: Int, b: Int) = hypot(
-                      (hand[a].x() - hand[b].x()) * frame.width,
-                      (hand[a].y() - hand[b].y()) * frame.height)
-                  val pinch = distance(4, 8) / distance(0, 9)
-
-                  // pinch shuru hote hi arrow ruk jata hai, taaki click sahi jagah ho
-                  if (pinch > 0.5f) {
-                      val tx = ((hand[8].x() - 0.2f) / 0.6f).coerceIn(0f, 1f)
-                      val ty = ((hand[8].y() - 0.2f) / 0.55f).coerceIn(0f, 1f)
-                      // chhoti hilchal par zyada smoothing
-                      val a = (hypot(tx - cx, ty - cy) * 5f).coerceIn(0.1f, 0.8f)
-                      cx += (tx - cx) * a
-                      cy += (ty - cy) * a
-                  }
-                  if (!pinched) {
-                      trail.addLast(Triple(now, cx, cy))
-                      while (trail.size > 1 && now - trail.first().first > 180) trail.removeFirst()
-                  }
-                  var click = false
-                  if (!pinched && pinch < 0.28f) {
-                      pinched = true
-                      click = true
-                      trail.firstOrNull()?.let { cx = it.second; cy = it.third }
-                      trail.clear()
-                  } else if (pinched && pinch > 0.45f) {
-                      pinched = false
-                  }
-                  val x = cx
-                  val y = cy
-                  val down = pinched
-                  main.post {
-                      val service = AirService.instance ?: return@post
-                      service.move(x, y, down)
-                      if (click) service.click(x, y)
-                  }
-              }
-
-              override fun onDestroy() {
-                  provider?.unbindAll()
-                  main.post { AirService.instance?.hide() }
-                  worker.execute { detector?.close(); detector = null }
-                  worker.shutdown()
-                  super.onDestroy()
-              }
-          }
-          EOF
-
-          cat > src/main/res/xml/method.xml <<'EOF'
-          <input-method xmlns:android="http://schemas.android.com/apk/res/android" />
-          EOF
-
-          cat > src/main/java/com/air/control/NeonKeyboard.kt <<'EOF'
-          package com.air.control
-
-          import android.graphics.Color
-          import android.graphics.drawable.GradientDrawable
-          import android.inputmethodservice.InputMethodService
-          import android.view.Gravity
-          import android.view.KeyEvent
-          import android.view.View
-          import android.widget.LinearLayout
-          import android.widget.TextView
-
-          class NeonKeyboard : InputMethodService() {
-              private var caps = false
-              private var numbers = false
-
-              override fun onCreateInputView(): View {
-                  val board = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                  draw(board)
-                  return board
-              }
-
-              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-              private fun draw(board: LinearLayout) {
-                  board.removeAllViews()
-                  board.setBackgroundColor(Color.rgb(8, 8, 20))
-                  board.setPadding(dp(2), dp(6), dp(2), dp(52))
-                  val rows = if (numbers) listOf("1234567890", "@#%&-+()/", "*\"':;!?")
-                             else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-                  rows.forEach { letters ->
-                      val row = LinearLayout(this)
-                      letters.forEach { c ->
-                          val t = if (caps) c.uppercase() else c.toString()
-                          row.addView(key(t, 1f) { currentInputConnection?.commitText(t, 1) })
-                      }
-                      board.addView(row)
-                  }
-                  val last = LinearLayout(this)
-                  last.addView(key("⇧", 1.5f) { caps = !caps; draw(board) })
-                  last.addView(key(if (numbers) "ABC" else "123", 1.5f) { numbers = !numbers; draw(board) })
-                  last.addView(key(",", 1f) { currentInputConnection?.commitText(",", 1) })
-                  last.addView(key("space", 3f) { currentInputConnection?.commitText(" ", 1) })
-                  last.addView(key(".", 1f) { currentInputConnection?.commitText(".", 1) })
-                  last.addView(key("⌫", 1.5f) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) })
-                  last.addView(key("⏎", 1.5f) { sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER) })
-                  board.addView(last)
-              }
-
-              private fun key(label: String, weight: Float, action: () -> Unit) = TextView(this).apply {
-                  text = label
-                  textSize = 20f
-                  gravity = Gravity.CENTER
-                  setTextColor(Color.CYAN)
-                  setShadowLayer(12f, 0f, 0f, Color.CYAN)
-                  background = GradientDrawable().apply {
-                      cornerRadius = dp(8).toFloat()
-                      setColor(Color.rgb(16, 16, 40))
-                      setStroke(dp(1), Color.MAGENTA)
-                  }
-                  layoutParams = LinearLayout.LayoutParams(0, dp(64), weight).apply {
-                      setMargins(dp(2), dp(3), dp(2), dp(3))
-                  }
-                  setOnClickListener {
-                      animate().alpha(0.3f).setDuration(60).withEndAction { alpha = 1f }
-                      action()
-                  }
-              }
-          }
           EOF
 
           cat > src/main/java/com/air/control/MainActivity.kt <<'EOF'
@@ -461,52 +92,158 @@ jobs:
 
           import android.Manifest
           import android.app.Activity
-          import android.content.Intent
           import android.content.pm.PackageManager
+          import android.graphics.*
           import android.os.Bundle
-          import android.provider.Settings
-          import android.view.Gravity
-          import android.widget.Button
-          import android.widget.LinearLayout
-          import android.widget.Toast
+          import android.os.SystemClock
+          import android.view.WindowManager
+          import android.widget.*
+          import androidx.camera.core.*
+          import androidx.camera.lifecycle.ProcessCameraProvider
+          import androidx.core.content.ContextCompat
+          import androidx.lifecycle.Lifecycle
+          import androidx.lifecycle.LifecycleOwner
+          import androidx.lifecycle.LifecycleRegistry
+          import com.google.mediapipe.framework.image.BitmapImageBuilder
+          import com.google.mediapipe.tasks.core.BaseOptions
+          import com.google.mediapipe.tasks.vision.core.RunningMode
+          import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
+          import java.util.concurrent.Executors
+          import kotlin.math.hypot
 
-          class MainActivity : Activity() {
+          class MainActivity : Activity(), LifecycleOwner {
+              private val registry = LifecycleRegistry(this)
+              override val lifecycle: Lifecycle get() = registry
+              private val worker = Executors.newSingleThreadExecutor()
+              private var detector: HandLandmarker? = null
+              private lateinit var preview: ImageView
+              private lateinit var info: TextView
+
+              private val corners = mutableListOf<PointF>()
+              private val toPaper = Matrix()
+              private val trail = ArrayDeque<Triple<Long, Float, Float>>()
+              private var typed = ""
+              private var lastTap = 0L
+              @Volatile private var reset = false
+              private val names = listOf("UPAR-LEFT", "UPAR-RIGHT", "NEECHE-RIGHT", "NEECHE-LEFT")
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  val layout = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      gravity = Gravity.CENTER
-                      setPadding(48, 48, 48, 48)
+                  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                  info = TextView(this).apply { textSize = 22f; setPadding(32, 120, 32, 16) }
+                  preview = ImageView(this)
+                  val again = Button(this).apply {
+                      text = "Dobara set karo"
+                      setOnClickListener { reset = true }
                   }
-                  layout.addView(button("1. Accessibility ON karo") {
-                      startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                  })
-                  layout.addView(button("2. Air Cursor START") { start() })
-                  layout.addView(button("3. STOP") {
-                      stopService(Intent(this, CameraService::class.java))
-                  })
-                  layout.addView(button("4. Neon keyboard ON karo") {
-                      startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                  })
-                  layout.addView(button("5. Neon keyboard chuno") {
-                      getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                          .showInputMethodPicker()
-                  })
+                  val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  layout.addView(info)
+                  layout.addView(again)
+                  layout.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
                   setContentView(layout)
+                  info.text = "Ungli UPAR-LEFT kone par roko"
+                  if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) start()
+                  else requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
               }
 
-              private fun button(label: String, action: () -> Unit) = Button(this).apply {
-                  text = label
-                  setOnClickListener { action() }
+              override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
+                  if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) start()
               }
 
               private fun start() {
-                  if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
-                      return
+                  detector = HandLandmarker.createFromOptions(this,
+                      HandLandmarker.HandLandmarkerOptions.builder()
+                          .setBaseOptions(BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build())
+                          .setRunningMode(RunningMode.VIDEO)
+                          .setNumHands(1)
+                          .build())
+                  val future = ProcessCameraProvider.getInstance(this)
+                  future.addListener({
+                      val analysis = ImageAnalysis.Builder()
+                          .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                          .build()
+                      analysis.setAnalyzer(worker) { analyze(it) }
+                      future.get().bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
+                  }, ContextCompat.getMainExecutor(this))
+              }
+
+              override fun onResume() { super.onResume(); registry.currentState = Lifecycle.State.RESUMED }
+              override fun onStop() { super.onStop(); registry.currentState = Lifecycle.State.CREATED }
+              override fun onDestroy() {
+                  registry.currentState = Lifecycle.State.DESTROYED
+                  worker.shutdown()
+                  super.onDestroy()
+              }
+
+              private fun analyze(image: ImageProxy) {
+                  val raw = image.toBitmap()
+                  val turn = Matrix().apply {
+                      postRotate(image.imageInfo.rotationDegrees.toFloat())
+                      postScale(-1f, 1f)
                   }
-                  startForegroundService(Intent(this, CameraService::class.java))
-                  Toast.makeText(this, "Chalu! Haath camera ko dikhao", Toast.LENGTH_LONG).show()
+                  image.close()
+                  val frame = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, turn, true)
+                  val now = SystemClock.elapsedRealtime()
+                  val hand = detector?.detectForVideo(BitmapImageBuilder(frame).build(), now)
+                      ?.landmarks()?.firstOrNull()
+                  if (reset) { reset = false; corners.clear(); trail.clear(); typed = "" }
+
+                  val view = frame.copy(Bitmap.Config.ARGB_8888, true)
+                  val canvas = Canvas(view)
+                  val dot = Paint().apply { color = Color.CYAN }
+                  corners.forEach { canvas.drawCircle(it.x, it.y, 6f, dot) }
+                  var message: String? = null
+
+                  if (hand == null) {
+                      trail.clear()
+                  } else {
+                      val x = hand[8].x() * frame.width
+                      val y = hand[8].y() * frame.height
+                      val size = hypot((hand[0].x() - hand[9].x()) * frame.width,
+                          (hand[0].y() - hand[9].y()) * frame.height)
+                      dot.color = Color.MAGENTA
+                      canvas.drawCircle(x, y, 8f, dot)
+                      trail.addLast(Triple(now, x, y))
+                      while (now - trail.first().first > 1500) trail.removeFirst()
+                      message = if (corners.size < 4) corner(now, x, y) else tap(now, y, size)
+                  }
+                  runOnUiThread {
+                      preview.setImageBitmap(view)
+                      message?.let { info.text = it }
+                  }
+              }
+
+              // ungli 1.2 second ruki to kona set
+              private fun corner(now: Long, x: Float, y: Float): String? {
+                  val last = corners.lastOrNull()
+                  if (last != null && hypot(x - last.x, y - last.y) < 50f) { trail.clear(); return null }
+                  val old = trail.first()
+                  if (now - old.first < 1200 || trail.any { hypot(it.second - x, it.third - y) > 14f }) return null
+                  corners.add(PointF(x, y))
+                  trail.clear()
+                  if (corners.size < 4) return "Set! Ab ${names[corners.size]} kone par roko"
+                  val from = corners.flatMap { listOf(it.x, it.y) }.toFloatArray()
+                  val to = floatArrayOf(0f, 0f, 4f, 0f, 4f, 1f, 0f, 1f)
+                  return if (toPaper.setPolyToPoly(from, 0, to, 0, 4)) "Ab A B C D par tap karo"
+                  else "Kone galat hain, Dobara set dabao"
+              }
+
+              // tap = ungli neeche gayi aur turant thodi upar aayi
+              private fun tap(now: Long, y: Float, size: Float): String? {
+                  if (now - lastTap < 350) return null
+                  val recent = trail.filter { now - it.first < 350 }
+                  val low = recent.maxByOrNull { it.third } ?: return null
+                  val before = recent.filter { it.first < low.first }
+                  if (before.isEmpty()) return null
+                  if (low.third - before.minOf { it.third } < size * 0.14f) return null
+                  if (low.third - y < size * 0.06f) return null
+                  lastTap = now
+                  trail.clear()
+                  val point = floatArrayOf(low.second, low.third)
+                  toPaper.mapPoints(point)
+                  if (point[0] !in 0f..3.999f || point[1] !in -0.2f..1.2f) return "Keyboard ke bahar\n$typed"
+                  typed = (typed + "ABCD"[point[0].toInt()]).takeLast(20)
+                  return "Typed: $typed"
               }
           }
           EOF
@@ -516,5 +253,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AirCursor-APK
+          name: AirPaper-APK
           path: build/outputs/apk/debug/*.apk
