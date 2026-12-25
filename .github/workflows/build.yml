@@ -85,6 +85,16 @@ jobs:
                       </intent-filter>
                   </activity>
                   <service
+                      android:name=".NeonKeyboard"
+                      android:label="Neon Air Keyboard"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_INPUT_METHOD">
+                      <intent-filter>
+                          <action android:name="android.view.InputMethod" />
+                      </intent-filter>
+                      <meta-data android:name="android.view.im" android:resource="@xml/method" />
+                  </service>
+                  <service
                       android:name=".CameraService"
                       android:exported="false"
                       android:foregroundServiceType="camera" />
@@ -131,7 +141,7 @@ jobs:
 
           class NeonArrow(context: Context) : View(context) {
               var pressed0 = false
-              private val d = resources.displayMetrics.density
+              private val d = resources.displayMetrics.density * 0.6f
               private val path = Path().apply {
                   moveTo(12 * d, 12 * d); lineTo(12 * d, 46 * d); lineTo(21 * d, 37 * d)
                   lineTo(28 * d, 52 * d); lineTo(35 * d, 49 * d); lineTo(28 * d, 34 * d)
@@ -184,8 +194,8 @@ jobs:
               // fx, fy: 0 se 1
               fun move(fx: Float, fy: Float, pinched: Boolean) {
                   val (w, h) = screen()
-                  val tip = (12 * resources.displayMetrics.density).toInt()
-                  val size = (60 * resources.displayMetrics.density).toInt()
+                  val tip = (7.2f * resources.displayMetrics.density).toInt()
+                  val size = (36 * resources.displayMetrics.density).toInt()
                   val view = arrow ?: NeonArrow(this).also { v ->
                       val p = WindowManager.LayoutParams(
                           size, size,
@@ -265,6 +275,7 @@ jobs:
               private var cy = 0.5f
               private var pinched = false
               private var lastSeen = 0L
+              private val trail = ArrayDeque<Triple<Long, Float, Float>>()
 
               override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                   super.onStartCommand(intent, flags, startId)
@@ -333,14 +344,20 @@ jobs:
                       val tx = ((hand[8].x() - 0.2f) / 0.6f).coerceIn(0f, 1f)
                       val ty = ((hand[8].y() - 0.2f) / 0.55f).coerceIn(0f, 1f)
                       // chhoti hilchal par zyada smoothing
-                      val a = (hypot(tx - cx, ty - cy) * 5f).coerceIn(0.15f, 0.8f)
+                      val a = (hypot(tx - cx, ty - cy) * 5f).coerceIn(0.1f, 0.8f)
                       cx += (tx - cx) * a
                       cy += (ty - cy) * a
+                  }
+                  if (!pinched) {
+                      trail.addLast(Triple(now, cx, cy))
+                      while (trail.size > 1 && now - trail.first().first > 180) trail.removeFirst()
                   }
                   var click = false
                   if (!pinched && pinch < 0.28f) {
                       pinched = true
                       click = true
+                      trail.firstOrNull()?.let { cx = it.second; cy = it.third }
+                      trail.clear()
                   } else if (pinched && pinch > 0.45f) {
                       pinched = false
                   }
@@ -360,6 +377,81 @@ jobs:
                   worker.execute { detector?.close(); detector = null }
                   worker.shutdown()
                   super.onDestroy()
+              }
+          }
+          EOF
+
+          cat > src/main/res/xml/method.xml <<'EOF'
+          <input-method xmlns:android="http://schemas.android.com/apk/res/android" />
+          EOF
+
+          cat > src/main/java/com/air/control/NeonKeyboard.kt <<'EOF'
+          package com.air.control
+
+          import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.inputmethodservice.InputMethodService
+          import android.view.Gravity
+          import android.view.KeyEvent
+          import android.view.View
+          import android.widget.LinearLayout
+          import android.widget.TextView
+
+          class NeonKeyboard : InputMethodService() {
+              private var caps = false
+              private var numbers = false
+
+              override fun onCreateInputView(): View {
+                  val board = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  draw(board)
+                  return board
+              }
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              private fun draw(board: LinearLayout) {
+                  board.removeAllViews()
+                  board.setBackgroundColor(Color.rgb(8, 8, 20))
+                  board.setPadding(dp(2), dp(6), dp(2), dp(52))
+                  val rows = if (numbers) listOf("1234567890", "@#%&-+()/", "*\"':;!?")
+                             else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+                  rows.forEach { letters ->
+                      val row = LinearLayout(this)
+                      letters.forEach { c ->
+                          val t = if (caps) c.uppercase() else c.toString()
+                          row.addView(key(t, 1f) { currentInputConnection?.commitText(t, 1) })
+                      }
+                      board.addView(row)
+                  }
+                  val last = LinearLayout(this)
+                  last.addView(key("⇧", 1.5f) { caps = !caps; draw(board) })
+                  last.addView(key(if (numbers) "ABC" else "123", 1.5f) { numbers = !numbers; draw(board) })
+                  last.addView(key(",", 1f) { currentInputConnection?.commitText(",", 1) })
+                  last.addView(key("space", 3f) { currentInputConnection?.commitText(" ", 1) })
+                  last.addView(key(".", 1f) { currentInputConnection?.commitText(".", 1) })
+                  last.addView(key("⌫", 1.5f) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) })
+                  last.addView(key("⏎", 1.5f) { sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER) })
+                  board.addView(last)
+              }
+
+              private fun key(label: String, weight: Float, action: () -> Unit) = TextView(this).apply {
+                  text = label
+                  textSize = 20f
+                  gravity = Gravity.CENTER
+                  setTextColor(Color.CYAN)
+                  setShadowLayer(12f, 0f, 0f, Color.CYAN)
+                  background = GradientDrawable().apply {
+                      cornerRadius = dp(8).toFloat()
+                      setColor(Color.rgb(16, 16, 40))
+                      setStroke(dp(1), Color.MAGENTA)
+                  }
+                  layoutParams = LinearLayout.LayoutParams(0, dp(64), weight).apply {
+                      setMargins(dp(2), dp(3), dp(2), dp(3))
+                  }
+                  setOnClickListener {
+                      animate().alpha(0.3f).setDuration(60).withEndAction { alpha = 1f }
+                      action()
+                  }
               }
           }
           EOF
@@ -392,6 +484,13 @@ jobs:
                   layout.addView(button("2. Air Cursor START") { start() })
                   layout.addView(button("3. STOP") {
                       stopService(Intent(this, CameraService::class.java))
+                  })
+                  layout.addView(button("4. Neon keyboard ON karo") {
+                      startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                  })
+                  layout.addView(button("5. Neon keyboard chuno") {
+                      getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                          .showInputMethodPicker()
                   })
                   setContentView(layout)
               }
