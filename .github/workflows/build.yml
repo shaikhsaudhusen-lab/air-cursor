@@ -226,7 +226,7 @@ jobs:
               private fun say(text: String) {
                   val screen = MainActivity.instance
                   screen?.info?.text = text
-                  if (screen?.visible != true && !text.startsWith("Tap")) {
+                  if (screen?.onScreen != true && !text.startsWith("Tap")) {
                       Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
                   }
               }
@@ -369,7 +369,7 @@ jobs:
                   if (p[0] !in -0.02f..1.02f || p[1] !in -0.05f..1.05f) return "Keyboard ke bahar"
                   val u = p[0].coerceIn(0f, 1f)
                   val v = p[1].coerceIn(0f, 1f)
-                  main.post { if (MainActivity.instance?.visible != true) AirService.instance?.press(u, v) }
+                  main.post { if (MainActivity.instance?.onScreen != true) AirService.instance?.press(u, v) }
                   return "Tap: ${(u * 100).toInt()}%, ${(v * 100).toInt()}%"
               }
           }
@@ -391,7 +391,7 @@ jobs:
               companion object { var instance: MainActivity? = null }
               var preview: ImageView? = null
               var info: TextView? = null
-              var visible = false
+              var onScreen = false
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
@@ -430,8 +430,8 @@ jobs:
                   setContentView(layout)
               }
 
-              override fun onResume() { super.onResume(); visible = true }
-              override fun onPause() { super.onPause(); visible = false }
+              override fun onResume() { super.onResume(); onScreen = true }
+              override fun onPause() { super.onPause(); onScreen = false }
           }
           EOF
 
