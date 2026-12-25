@@ -123,6 +123,8 @@ jobs:
               private val toPaper = Matrix()
               private val trail = ArrayDeque<Triple<Long, Float, Float>>()
               private var typed = ""
+              private class Tip(val t: Long, val x: Float, val y: Float, val rel: Float)
+              private val tips = HashMap<String, ArrayDeque<Tip>>()
               private var lastTap = 0L
               @Volatile private var reset = false
               private val names = listOf("UPAR-LEFT", "UPAR-RIGHT", "NEECHE-RIGHT", "NEECHE-LEFT")
@@ -155,7 +157,7 @@ jobs:
                       HandLandmarker.HandLandmarkerOptions.builder()
                           .setBaseOptions(BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build())
                           .setRunningMode(RunningMode.VIDEO)
-                          .setNumHands(1)
+                          .setNumHands(2)
                           .build())
                   val future = ProcessCameraProvider.getInstance(this)
                   future.addListener({
@@ -184,9 +186,9 @@ jobs:
                   image.close()
                   val frame = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, turn, true)
                   val now = SystemClock.elapsedRealtime()
-                  val hand = detector?.detectForVideo(BitmapImageBuilder(frame).build(), now)
-                      ?.landmarks()?.firstOrNull()
-                  if (reset) { reset = false; corners.clear(); trail.clear(); typed = "" }
+              val result = detector?.detectForVideo(BitmapImageBuilder(frame).build(), now)
+              val hands = result?.landmarks() ?: emptyList()
+                  if (reset) { reset = false; corners.clear(); trail.clear(); tips.clear(); typed = "" }
 
                   val view = frame.copy(Bitmap.Config.ARGB_8888, true)
                   val canvas = Canvas(view)
@@ -194,19 +196,47 @@ jobs:
                   corners.forEach { canvas.drawCircle(it.x, it.y, 6f, dot) }
                   var message: String? = null
 
-                  if (hand == null) {
-                      trail.clear()
-                  } else {
-                      val x = hand[8].x() * frame.width
-                      val y = hand[8].y() * frame.height
-                      val size = hypot((hand[0].x() - hand[9].x()) * frame.width,
-                          (hand[0].y() - hand[9].y()) * frame.height)
+              if (hands.isEmpty()) {
+                  trail.clear()
+                  tips.clear()
+              }
+              var best: Tip? = null
+              var bestScore = -1e9f
+              hands.forEachIndexed { h, hand ->
+                  val size = hypot((hand[0].x() - hand[9].x()) * frame.width,
+                      (hand[0].y() - hand[9].y()) * frame.height)
+                  val side = result?.handednesses()?.getOrNull(h)?.firstOrNull()?.categoryName() ?: "$h"
+                  for (i in listOf(4, 8, 12, 16, 20)) {
+                      val x = hand[i].x() * frame.width
+                      val y = hand[i].y() * frame.height
                       dot.color = Color.MAGENTA
-                      canvas.drawCircle(x, y, 8f, dot)
+                      canvas.drawCircle(x, y, 7f, dot)
+                      val list = tips.getOrPut("$side$i") { ArrayDeque() }
+                      list.addLast(Tip(now, x, y, y - hand[i - 3].y() * frame.height))
+                      while (now - list.first().t > 350) list.removeFirst()
+                      if (corners.size == 4) {
+                          tapped(list, y, size)?.let { (low, score) ->
+                              if (score > bestScore) { best = low; bestScore = score }
+                          }
+                      }
+                  }
+              }
+              if (corners.size < 4) {
+                  // kone sirf pehli ungli se set hote hain
+                  hands.firstOrNull()?.let {
+                      val x = it[8].x() * frame.width
+                      val y = it[8].y() * frame.height
                       trail.addLast(Triple(now, x, y))
                       while (now - trail.first().first > 1500) trail.removeFirst()
-                      message = if (corners.size < 4) corner(now, x, y) else tap(now, y, size)
+                      message = corner(now, x, y)
                   }
+              } else if (now - lastTap > 300) {
+                  best?.let {
+                      lastTap = now
+                      tips.clear()
+                      message = press(it)
+                  }
+              }
                   runOnUiThread {
                       preview.setImageBitmap(view)
                       message?.let { info.text = it }
@@ -229,17 +259,18 @@ jobs:
               }
 
               // tap = ungli neeche gayi aur turant thodi upar aayi
-              private fun tap(now: Long, y: Float, size: Float): String? {
-                  if (now - lastTap < 350) return null
-                  val recent = trail.filter { now - it.first < 350 }
-                  val low = recent.maxByOrNull { it.third } ?: return null
-                  val before = recent.filter { it.first < low.first }
+              private fun tapped(list: ArrayDeque<Tip>, y: Float, size: Float): Pair<Tip, Float>? {
+                  val low = list.maxByOrNull { it.y } ?: return null
+                  val before = list.filter { it.t < low.t }
                   if (before.isEmpty()) return null
-                  if (low.third - before.minOf { it.third } < size * 0.14f) return null
-                  if (low.third - y < size * 0.06f) return null
-                  lastTap = now
-                  trail.clear()
-                  val point = floatArrayOf(low.second, low.third)
+                  if (low.y - before.minOf { it.y } < size * 0.12f) return null
+                  if (low.y - y < size * 0.05f) return null
+                  // jo ungli haath ke muqable sabse zyada jhuki wahi asli tap
+                  return low to (low.rel - before.minOf { it.rel }) / size
+              }
+
+              private fun press(tip: Tip): String {
+                  val point = floatArrayOf(tip.x, tip.y)
                   toPaper.mapPoints(point)
                   if (point[0] !in 0f..3.999f || point[1] !in -0.2f..1.2f) return "Keyboard ke bahar\n$typed"
                   typed = (typed + "ABCD"[point[0].toInt()]).takeLast(20)
