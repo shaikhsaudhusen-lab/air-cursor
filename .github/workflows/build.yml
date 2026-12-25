@@ -23,7 +23,7 @@ jobs:
         run: |
           mkdir -p src/main/java/com/air/control src/main/assets src/main/res/xml
 
-          curl -fL -o src/main/assets src/main/res/xml/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+          curl -fL -o src/main/assets/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
 
           cat > gradle.properties <<'EOF'
           android.useAndroidX=true
@@ -413,6 +413,7 @@ jobs:
                       if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                           requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
                       } else startForegroundService(Intent(this, CameraService::class.java))
+                      Unit
                   }
                   button("3. Kagaz ke kone set karo") { CameraService.instance?.resetPaper() }
                   button("4. Screen keyboard set karo") {
@@ -422,6 +423,7 @@ jobs:
                           service.calibrate()
                           info?.text = "5 second mein WhatsApp ka keyboard kholo"
                       }
+                      Unit
                   }
                   button("STOP") { stopService(Intent(this, CameraService::class.java)) }
                   layout.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
