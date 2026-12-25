@@ -221,7 +221,7 @@ jobs:
               @Volatile private var reset = false
               private val names = listOf("UPAR-LEFT", "UPAR-RIGHT", "NEECHE-RIGHT", "NEECHE-LEFT")
 
-              fun resetPaper() { reset = true; say("Ungli kagaz ke UPAR-LEFT kone par roko") }
+              fun resetPaper() { reset = true; say("Neeche camera view mein kagaz ka UPAR-LEFT kona chhuo") }
 
               private fun say(text: String) {
                   val screen = MainActivity.instance
@@ -259,7 +259,7 @@ jobs:
                       provider = future.get()
                       provider?.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
                   }, ContextCompat.getMainExecutor(this))
-                  say("Ungli kagaz ke UPAR-LEFT kone par roko")
+                  say("Neeche camera view mein kagaz ka UPAR-LEFT kona chhuo")
                   return START_NOT_STICKY
               }
 
@@ -315,16 +315,7 @@ jobs:
                       }
                   }
               }
-              if (corners.size < 4) {
-                  // kone sirf pehli ungli se set hote hain
-                  hands.firstOrNull()?.let {
-                      val x = it[8].x() * frame.width
-                      val y = it[8].y() * frame.height
-                      trail.addLast(Triple(now, x, y))
-                      while (now - trail.first().first > 1500) trail.removeFirst()
-                      message = corner(now, x, y)
-                  }
-              } else if (now - lastTap > 300) {
+              if (corners.size == 4 && now - lastTap > 300) {
                   best?.let {
                       lastTap = now
                       tips.clear()
@@ -337,19 +328,20 @@ jobs:
                   }
               }
 
-              // ungli 1.2 second ruki to kona set
-              private fun corner(now: Long, x: Float, y: Float): String? {
-                  val last = corners.lastOrNull()
-                  if (last != null && hypot(x - last.x, y - last.y) < 50f) { trail.clear(); return null }
-                  val old = trail.first()
-                  if (now - old.first < 1200 || trail.any { hypot(it.second - x, it.third - y) > 14f }) return null
-                  corners.add(PointF(x, y))
-                  trail.clear()
-                  if (corners.size < 4) return "Set! Ab ${names[corners.size]} kone par roko"
-                  val from = corners.flatMap { listOf(it.x, it.y) }.toFloatArray()
-                  val to = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
-                  return if (toPaper.setPolyToPoly(from, 0, to, 0, 4)) "Kagaz set! Ab screen keyboard set karo"
-                  else "Kone galat hain, Dobara set dabao"
+              // screen par chhua hua kona (camera image ke coordinates)
+              fun addCorner(x: Float, y: Float) {
+                  worker.execute {
+                      if (corners.size >= 4) return@execute
+                      corners.add(PointF(x, y))
+                      var message = "Set! Ab ${names.getOrNull(corners.size)} kona chhuo"
+                      if (corners.size == 4) {
+                          val from = corners.flatMap { listOf(it.x, it.y) }.toFloatArray()
+                          val to = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+                          message = if (toPaper.setPolyToPoly(from, 0, to, 0, 4)) "Kagaz set! Ab button 4 dabao"
+                              else "Kone galat hain, button 3 dabao"
+                      }
+                      main.post { say(message) }
+                  }
               }
 
               // tap = ungli neeche gayi aur turant thodi upar aayi
@@ -403,6 +395,17 @@ jobs:
                   }
                   info = TextView(this).apply { textSize = 18f; text = "1 se shuru karo" }
                   preview = ImageView(this)
+                  preview?.setOnTouchListener { view, e ->
+                      val image = view as ImageView
+                      val inverse = android.graphics.Matrix()
+                      if (e.action == android.view.MotionEvent.ACTION_DOWN &&
+                          image.drawable != null && image.imageMatrix.invert(inverse)) {
+                          val point = floatArrayOf(e.x, e.y)
+                          inverse.mapPoints(point)
+                          CameraService.instance?.addCorner(point[0], point[1])
+                      }
+                      true
+                  }
                   layout.addView(info)
                   fun button(label: String, action: () -> Unit) = layout.addView(Button(this).apply {
                       text = label
